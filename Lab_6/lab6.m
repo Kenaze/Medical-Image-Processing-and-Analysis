@@ -1,14 +1,13 @@
 %% Лабораторная работа № 6
 % Регистрация изображений: нахождение поворота и масштаба.
-% MATLAB R2024a; Image Processing Toolbox (Computer Vision Toolbox optional).
-% Скрипт предназначен для запуска через make_report('lab6.m').
+% MATLAB R2026b Update 2; Image Processing Toolbox (Computer Vision Toolbox optional).
 clc;
 clear;
 close all;
 
 %% 1. Вариант и исходные данные
-variantNumber = 3;  % <-- Замените на свой вариант (1...12)
-imageFile = 'cameraman.tif'; % <-- Замените на файл вашего варианта
+variantNumber = 7;
+imageFile = 'V07.jpg';
 
 variantScale = [0.5 0.6 0.7 0.8 0.9 0.5 0.6 0.7 0.8 0.9 0.4 0.3];
 variantAngle = [15 20 30 45 60 25 35 40 50 55 45 65];
@@ -29,7 +28,7 @@ if ~isa(original,'uint8')
 end
 
 fprintf('Лабораторная работа № 6. Регистрация изображений.\n');
-fprintf('MATLAB R2024a; вариант %d.\n', variantNumber);
+fprintf('MATLAB R2026b Update 2; вариант %d.\n', variantNumber);
 fprintf('Файл: %s; размер: %d x %d пикселей.\n', ...
     imageFile, size(original,2), size(original,1));
 fprintf('Заданные параметры: scaleFactor = %.4f, theta = +%.2f град.\n', ...
