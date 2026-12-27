@@ -1,5 +1,6 @@
 %% Лабораторная работа № 9. Слияние изображений в MATLAB
 % MATLAB R2026b Update 2. Совместимость с make_report.m 2.0.
+% Редакция 1.1: предварительная диагностика форматов исходных файлов.
 % Источник задания: лабораторная работа № 9, разделы 4–5, с. 13–14.
 clc;
 clear;
@@ -25,6 +26,19 @@ fprintf('IHS и PCA относятся к альтернативным мето�
 assert(ismember(backend,{'auto','wfusimg','local'}), 'Недопустимый режим расчёта.');
 assert(exist('im2gray','file')~=0 && exist('imshowpair','file')~=0, ...
     'Требуется Image Processing Toolbox.');
+% Входные файлы проверяются до лицензирования и контрольных расчётов DWT.
+fprintf('\n1. Исходные данные и проверка форматов\n');
+file1 = resolveImage(file1);
+file2 = resolveImage(file2);
+assert(~strcmp(file1,file2),'Указан один и тот же файл.');
+fprintf('Регистрация PNG в imformats: %d.\n',~isempty(imformats('png')));
+[A, orig1] = readGray(file1);
+[B, orig2] = readGray(file2);
+s1 = size(A); s2 = size(B);
+[~,b1,e1]=fileparts(file1); [~,b2,e2]=fileparts(file2);
+fprintf('Кадр 1: %s; %d x %d; %s.\n',[b1 e1],s1(2),s1(1),orig1);
+fprintf('Кадр 2: %s; %d x %d; %s.\n',[b2 e2],s2(2),s2(1),orig2);
+
 % Проверка реального доступа к Wavelet Toolbox, а не только наличия файла.
 hasWavelet = false;
 if ~strcmp(backend,'local') && exist('wfusimg','file')~=0
@@ -59,16 +73,6 @@ else
     fprintf('Режим продолжения DWT: %s.\n',dwtmode('status','nodisp'));
 end
 
-file1 = resolveImage(file1);
-file2 = resolveImage(file2);
-assert(~strcmp(file1,file2),'Указан один и тот же файл.');
-[A, orig1] = readGray(file1);
-[B, orig2] = readGray(file2);
-s1 = size(A); s2 = size(B);
-fprintf('\n1. Исходные данные\n');
-[~,b1,e1]=fileparts(file1); [~,b2,e2]=fileparts(file2);
-fprintf('Кадр 1: %s; %d x %d; %s.\n',[b1 e1],s1(2),s1(1),orig1);
-fprintf('Кадр 2: %s; %d x %d; %s.\n',[b2 e2],s2(2),s2(1),orig2);
 if ~isfolder(outDir), mkdir(outDir); end
 imwrite(im2uint16(A),fullfile(outDir,'img1_original_gray.png'));
 imwrite(im2uint16(B),fullfile(outDir,'img2_original_gray.png'));
@@ -333,7 +337,7 @@ function path=resolveImage(name)
     [~,base,ext]=fileparts(name);
     if ~isempty(ext), error('lab9:MissingImage','Файл не найден: %s.',name); end
     files=dir([name '.*']);
-    allowed={'.jpg','.jpeg','.png','.tif','.tiff','.bmp'};
+    allowed={'.jpg','.jpeg','.png','.tif','.tiff','.bmp','.gif','.webp','.avif','.heic','.heif','.jp2'};
     keep=false(size(files));
     for i=1:numel(files)
         [~,b,e]=fileparts(files(i).name);
@@ -345,7 +349,42 @@ function path=resolveImage(name)
 end
 
 function [I,kind]=readGray(path)
-    [X,map]=imread(path);
+    [fmt,head,nbytes]=imageSignature(path);
+    [~,base,ext]=fileparts(path);
+    fprintf('Файл: %s; размер: %d байт; сигнатура: %s.\n',[base ext],nbytes,fmt);
+    fprintf('Начальные байты (HEX): %s\n',strtrim(sprintf('%02X ',head)));
+    if nbytes==0
+        error('lab9:EmptyImage','Пустой исходный файл: %s.',path);
+    end
+    if ismember(fmt,{'pdf','html','zip'})
+        error('lab9:NotRaster','Файл %s имеет сигнатуру %s, а не поддерживаемого растрового изображения.',path,fmt);
+    end
+    extFmt=lower(strrep(ext,'.',''));
+    if strcmp(extFmt,'jpeg'), extFmt='jpg'; end
+    if strcmp(extFmt,'tiff'), extFmt='tif'; end
+    if ~strcmp(fmt,'unknown') && ~strcmp(extFmt,fmt)
+        fprintf('Несоответствие расширения и сигнатуры: %s / %s.\n',ext,fmt);
+    end
+    try
+        [X,map]=imread(path); % штатное определение по содержимому
+    catch firstError
+        fprintf('Ошибка автоматического чтения: %s\n',firstError.message);
+        if ~strcmp(fmt,'unknown') && ~isempty(imformats(fmt))
+            try
+                [X,map]=imread(path,fmt); % только формат, подтверждённый сигнатурой
+                fprintf('Выполнено чтение с явным форматом %s.\n',fmt);
+            catch secondError
+                error('lab9:DecodeFailed', ...
+                    'Декодирование %s (%s) не выполнено: %s',path,fmt,secondError.message);
+            end
+        elseif ~strcmp(fmt,'unknown')
+            error('lab9:FormatUnavailable', ...
+                'Формат %s отсутствует в imformats; декодирование %s невозможно.',fmt,path);
+        else
+            error('lab9:UnknownFormat', ...
+                'Формат %s не определён по сигнатуре. Исходная ошибка: %s',path,firstError.message);
+        end
+    end
     kind=class(X);
     if ~isempty(map)
         X=ind2rgb(X,map);
@@ -355,6 +394,51 @@ function [I,kind]=readGray(path)
     I=im2double(im2gray(X));
     assert(isreal(I) && all(isfinite(I(:))) && all(I(:)>=0 & I(:)<=1), ...
         'Исходные значения должны принадлежать [0,1] после преобразования im2double.');
+end
+
+function [fmt,head,nbytes]=imageSignature(path)
+    % Сигнатура проверяется без изменения исходного файла.
+    d=dir(path); nbytes=d.bytes;
+    fid=fopen(path,'rb');
+    if fid<0, error('lab9:FileOpen','Не удалось открыть файл %s.',path); end
+    cleanup=onCleanup(@() fclose(fid)); %#ok<NASGU>
+    head=fread(fid,64,'*uint8').';
+    fmt='unknown';
+    if startsBytes(head,[137 80 78 71 13 10 26 10])
+        fmt='png';
+    elseif startsBytes(head,[255 216 255])
+        fmt='jpg';
+    elseif startsBytes(head,[73 73 42 0]) || startsBytes(head,[77 77 0 42]) || ...
+           startsBytes(head,[73 73 43 0]) || startsBytes(head,[77 77 0 43])
+        fmt='tif';
+    elseif startsBytes(head,[66 77])
+        fmt='bmp';
+    elseif startsBytes(head,double('GIF87a')) || startsBytes(head,double('GIF89a'))
+        fmt='gif';
+    elseif numel(head)>=12 && startsBytes(head,double('RIFF')) && isequal(head(9:12),uint8('WEBP'))
+        fmt='webp';
+    elseif startsBytes(head,[0 0 0 12 106 80 32 32 13 10 135 10])
+        fmt='jp2';
+    elseif numel(head)>=12 && isequal(head(5:8),uint8('ftyp'))
+        brand=char(head(9:12));
+        if ismember(brand,{'avif','avis'}), fmt='avif';
+        elseif ismember(brand,{'heic','heix','hevc','hevx'}), fmt='heic';
+        elseif ismember(brand,{'mif1','msf1'}), fmt='heif'; end
+    elseif startsBytes(head,double('%PDF-'))
+        fmt='pdf';
+    elseif startsBytes(head,[80 75 3 4])
+        fmt='zip';
+    else
+        probe=lower(strtrim(char(head)));
+        if startsWith(probe,'<!doctype html') || startsWith(probe,'<html')
+            fmt='html';
+        end
+    end
+    head=head(1:min(16,numel(head)));
+end
+
+function tf=startsBytes(head,prefix)
+    tf=numel(head)>=numel(prefix) && isequal(head(1:numel(prefix)),uint8(prefix));
 end
 
 function C=clip01(I)
