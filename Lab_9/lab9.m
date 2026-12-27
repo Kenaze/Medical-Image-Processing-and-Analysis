@@ -7,8 +7,8 @@ clear;
 close all;
 
 %% 1. Параметры и исходные данные
-file1 = 'img1';                  % Имя файла с расширением или без него
-file2 = 'img2';
+file1 = 'Variant_07_Im_01.png';  % Имя файла с расширением или без него
+file2 = 'Variant_07_Im_02.png';
 backend = 'auto';                % auto | wfusimg | local
 maxSide = 1024;                  % Предельная длина стороны
 wavelets = {'haar','db2','sym4','bior3.5'};
